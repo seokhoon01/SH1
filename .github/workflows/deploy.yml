@@ -1,0 +1,60 @@
+name: Deploy Node.js MVC App to EC2
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main 
+
+env:
+  DOCKER_HUB_USERNAME: ${{ secrets.DOCKER_HUB_USERNAME }}
+  DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
+  
+  APP_DOCKER_IMAGE_NAME: arims0522/factory
+
+  AWS_REGION: ap-northeast-2 
+  EC2_HOST: ${{ secrets.HOST }} 
+  EC2_USERNAME: ${{ secrets.USERNAME }}
+  EC2_KEY: ${{ secrets.KEY }} 
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
+    - name: Login to Docker Hub
+      uses: docker/login-action@v3
+      with:
+        username: ${{ env.DOCKER_HUB_USERNAME }}
+        password: ${{ env.DOCKER_HUB_TOKEN }}
+
+    - name: Build and Push Docker Image
+      uses: docker/build-push-action@v5
+      with:
+        context: ./
+        file: ./Dockerfile 
+        push: true
+        tags: ${{ env.APP_DOCKER_IMAGE_NAME }}:latest
+
+    - name: Deploy to EC2
+      uses: appleboy/ssh-action@v1.0.1
+      with:
+        host: ${{ env.EC2_HOST }}
+        username: ${{ env.EC2_USERNAME }}
+        key: ${{ env.EC2_KEY }}
+        port: ${{ secrets.PORT }}
+        script: |
+          set -e
+          echo "--- Pulling Latest App Image ---"
+          docker pull ${{ env.APP_DOCKER_IMAGE_NAME }}:latest
+          echo "--- Stopping and Removing Old App Container ---"
+          docker stop factory || true 
+          docker rm factory || true 
+          echo "--- Running New App Container ---"
+          docker run -d --restart always --name factory -p 80:80 ${{ env.APP_DOCKER_IMAGE_NAME }}:latest
+          
+          echo "--- Cleaning up unused Docker images ---"
+          docker system prune -f
